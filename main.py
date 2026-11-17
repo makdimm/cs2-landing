@@ -111,6 +111,19 @@ def estimate_day_maps(conn, match_date):
     return total_maps
 
 
+# ── Клатч-бонус в медальный рейтинг (вариант 1, только со следующей игры) ──
+# Применяется ТОЛЬКО к игровым дням >= CLUTCH_BONUS_FROM. Прошлые дни не пересчитываются.
+CLUTCH_BONUS_FROM = "2026-11-10"
+CLUTCH_BONUS_PER_POINT = 0.04  # очков за очко клатча (1v1=1 ... 1v5=5)
+
+
+def _clutch_bonus(day, clutch_points):
+    """Бонус к медальному рейтингу за клатчи. До CLUTCH_BONUS_FROM — 0.0."""
+    if str(day) < CLUTCH_BONUS_FROM:
+        return 0.0
+    return CLUTCH_BONUS_PER_POINT * float(clutch_points or 0)
+
+
 def compute_day_impact(day_stats, maps):
     if not day_stats or maps <= 0:
         return 0.0
@@ -490,27 +503,36 @@ def get_mvp_evp(limit=8):
         if len(players) < 4:
             continue
 
+        rounds = total_maps * 26
         rated = []
         for p in players:
             impact_val = compute_day_impact(p, total_maps)
             kd = round(p["kills"] / max(p["deaths"], 1), 2)
+            kpr = p["kills"] / rounds if rounds else 0
+            dpr = p["deaths"] / rounds if rounds else 0
+            apr = p["assists"] / rounds if rounds else 0
+            ar = p["adr"] or 70
+            r20 = (0.864 * kpr - 0.533 * dpr + 0.102 * apr + 0.0032 * ar + 0.061) * 2.0
+            score = r20 + _clutch_bonus(day, p["clutch_score"])
             rated.append({
                 "name": p["player_name"], "team": p["team"][-1],
                 "kills": p["kills"], "deaths": p["deaths"], "kd": kd,
                 "adr": p["adr"], "impact": round(impact_val, 2),
-                "_iv": impact_val
+                "rating20": round(r20, 3),
+                "_iv": impact_val,
+                "_score": score
             })
 
         winners = [p for p in rated if p["team"] == winner_team[-1]]
         if not winners:
             continue
 
-        mvp = max(winners, key=lambda x: x["_iv"])
+        mvp = max(winners, key=lambda x: x["_score"])
         worst = min(rated, key=lambda x: x["_iv"])
-        rest = sorted([p for p in rated if p["name"] != mvp["name"]], key=lambda x: x["_iv"], reverse=True)
+        rest = sorted([p for p in rated if p["name"] != mvp["name"]], key=lambda x: x["_score"], reverse=True)
         for p in rated:
-            if "_iv" in p:
-                del p["_iv"]
+            p.pop("_iv", None)
+            p.pop("_score", None)
         result.append({
             "date": day, "maps": total_maps, "winner": winner_team[-1],
             "mvp": mvp,
@@ -765,6 +787,38 @@ def get_entry_rating(limit=20):
     return [dict(r) for r in rows]
 
 
+def get_demo_stats(limit=50):
+    """Метрики из разобранных демок (cs-demo-analyzer). Агрегат по всем загруженным картам."""
+    conn = get_db()
+    try:
+        sql = """
+            SELECT dps.player_name,
+                   COUNT(DISTINCT dm.id) AS maps,
+                   ROUND(AVG(dps.rating2), 2) AS rating2,
+                   ROUND(AVG(dps.kast), 1) AS kast,
+                   ROUND(AVG(dps.adr), 1) AS adr,
+                   ROUND(AVG(dps.hs_percent), 1) AS hs,
+                   ROUND(AVG(dps.util_dmg_per_round), 1) AS util_pr,
+                   SUM(dps.kills) AS kills,
+                   SUM(dps.deaths) AS deaths,
+                   ROUND(AVG(dps.kd), 2) AS kd,
+                   SUM(dps.first_kills) AS first_kills,
+                   SUM(dps.trade_kills) AS trade_kills,
+                   SUM(dps.clutch_won_1v1 + dps.clutch_won_1v2 + dps.clutch_won_1v3
+                       + dps.clutch_won_1v4 + dps.clutch_won_1v5) AS clutches
+            FROM demo_player_stats dps
+            JOIN demo_matches dm ON dps.demo_match_id = dm.id
+            GROUP BY dps.player_name
+            ORDER BY CASE WHEN maps >= 3 THEN 0 ELSE 1 END, rating2 DESC
+            LIMIT ?
+        """
+        rows = conn.execute(sql, (limit,)).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    conn.close()
+    return [dict(r) for r in rows]
+
+
 def get_player_card(player_name):
     """Данные карточки игрока: агрегаты ЗА ПОСЛЕДНИЕ 8 ИГРОВЫХ ДНЕЙ ИГРОКА, разбивка по дням, медали (за всё время)."""
     conn = get_db()
@@ -870,6 +924,11 @@ def api_clutches():
 @app.get("/api/entry")
 def api_entry():
     return get_entry_rating()
+
+@app.get("/api/demo")
+def api_demo():
+    """Метрики из демок (csda): Rating 2.0, KAST, ADR, utility, trades, clutches."""
+    return get_demo_stats()
 
 @app.get("/api/player/{player_name}")
 def api_player(player_name: str):

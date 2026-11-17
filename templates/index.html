@@ -315,6 +315,7 @@
     <button class="filter-btn" data-tab="clutches">Клатчи</button>
     <button class="filter-btn" data-tab="hs">HS%</button>
     <button class="filter-btn" data-tab="entry">Энтри</button>
+    <button class="filter-btn" data-tab="demo">Демо-метрики</button>
   </div>
 
   <div class="formula">
@@ -390,6 +391,7 @@
 
   <!-- Tab: Entry -->
   <div id="tab-entry" class="tab-content"><div class="loading" id="load-entry"></div></div>
+  <div id="tab-demo" class="tab-content"><div class="loading" id="load-demo"></div></div>
 
 </div>
 
@@ -526,8 +528,28 @@ function renderClutches(data) {
   document.getElementById('load-clutches').outerHTML = h;
 }
 
+function renderDemo(data) {
+  let h = '<div class="rating-title"><span class="star">★</span> Демо-метрики <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· из .dem через cs-demo-analyzer</span></div>';
+  h += '<div style="font-size:.76rem;color:var(--text-dim);margin:-4px 0 10px;line-height:1.6;">'
+     + '<b style="color:var(--text);">Источник.</b> Разбор самих демок (csda), а не страницы FastCup. '
+     + 'RATING 2.0 и KAST — как у HLTV; UTIL — урон гранатами за раунд; TRADE — добивания; КЛАТЧИ — выигранные 1vN. Агрегат по загруженным картам.</div>';
+  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>КАРТ</th><th>RATING 2.0</th><th>KAST%</th><th>ADR</th><th>HS%</th><th>UTIL/раунд</th><th>TRADE K</th><th>FIRST K</th><th>КЛАТЧИ</th></tr></thead><tbody>';
+  let num = 0;
+  (data || []).forEach((p) => {
+    if (p.maps >= 3) num++;
+    h += `<tr><td class="num">${p.maps >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.maps}</td>`
+       + `<td class="impact">${Number(p.rating2||0).toFixed(2)}</td><td class="kd">${Number(p.kast||0).toFixed(1)}</td>`
+       + `<td class="adr">${Number(p.adr||0).toFixed(1)}</td><td class="kd">${Number(p.hs||0).toFixed(0)}</td>`
+       + `<td class="kd">${Number(p.util_pr||0).toFixed(1)}</td><td class="kd">${p.trade_kills||0}</td>`
+       + `<td class="kd">${p.first_kills||0}</td><td class="gold">${p.clutches||0}</td></tr>`;
+  });
+  h += '</tbody></table></div>';
+  document.getElementById('load-demo').outerHTML = h;
+}
+
 const TABS = {
   'kd': { url: '/api/kd', render: renderKD },
+  'demo': { url: '/api/demo', render: renderDemo },
   'winrate': { url: '/api/winrate', render: renderWinrate },
   'days': { url: '/api/days', render: renderDays },
   'mvp': { url: '/api/mvp-evp', render: renderMVP },
