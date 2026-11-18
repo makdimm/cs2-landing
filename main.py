@@ -788,9 +788,15 @@ def get_entry_rating(limit=20):
 
 
 def get_demo_stats(limit=50):
-    """Метрики из разобранных демок (cs-demo-analyzer). Агрегат по всем загруженным картам."""
+    """Метрики из демок (csda) за ПОСЛЕДНИЙ игровой день + свинг (WPA)."""
     conn = get_db()
     try:
+        last = conn.execute(
+            "SELECT MAX(match_date) FROM demo_matches WHERE match_date IS NOT NULL"
+        ).fetchone()[0]
+        if not last:
+            conn.close()
+            return []
         sql = """
             SELECT dps.player_name,
                    COUNT(DISTINCT dm.id) AS maps,
@@ -801,18 +807,20 @@ def get_demo_stats(limit=50):
                    ROUND(AVG(dps.util_dmg_per_round), 1) AS util_pr,
                    SUM(dps.kills) AS kills,
                    SUM(dps.deaths) AS deaths,
-                   ROUND(AVG(dps.kd), 2) AS kd,
                    SUM(dps.first_kills) AS first_kills,
                    SUM(dps.trade_kills) AS trade_kills,
                    SUM(dps.clutch_won_1v1 + dps.clutch_won_1v2 + dps.clutch_won_1v3
-                       + dps.clutch_won_1v4 + dps.clutch_won_1v5) AS clutches
+                       + dps.clutch_won_1v4 + dps.clutch_won_1v5) AS clutches,
+                   ROUND(SUM(dps.swing), 2) AS swing,
+                   ROUND(SUM(dps.swing) / NULLIF(SUM(dps.swing_rounds), 0), 3) AS swing_per_round
             FROM demo_player_stats dps
             JOIN demo_matches dm ON dps.demo_match_id = dm.id
+            WHERE dm.match_date = ?
             GROUP BY dps.player_name
-            ORDER BY CASE WHEN maps >= 3 THEN 0 ELSE 1 END, rating2 DESC
+            ORDER BY CASE WHEN maps >= 3 THEN 0 ELSE 1 END, swing_per_round DESC
             LIMIT ?
         """
-        rows = conn.execute(sql, (limit,)).fetchall()
+        rows = conn.execute(sql, (last, limit)).fetchall()
     except sqlite3.OperationalError:
         rows = []
     conn.close()
