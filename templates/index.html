@@ -532,7 +532,7 @@ function renderDemo(data) {
   let h = '<div class="rating-title"><span class="star">★</span> Демо-метрики <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· последний игровой день · из .dem (cs-demo-analyzer)</span></div>';
   h += '<div style="font-size:.76rem;color:var(--text-dim);margin:-4px 0 10px;line-height:1.6;">'
      + '<b style="color:var(--text);">RATING 2.0</b> — рейтинг HLTV 2.0. '
-     + '<b style="color:var(--text);">SWING/раунд</b> — WPA: насколько киллы игрока сдвинули вероятность победы (наша модель: живые + бомба). Сортировка по свингу.</div>';
+     + '<b style="color:var(--text);">SWING/раунд</b> — WPA: вклад в вероятность победы. Учтены киллы (+), свои смерти (−), утилити-урон (+), а также живые, бомба, экономика и HP (наша модель). Сортировка по свингу.</div>';
   h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>КАРТ</th><th>RATING 2.0</th><th>SWING/раунд</th><th>ADR</th><th>HS%</th><th>КЛАТЧИ</th></tr></thead><tbody>';
   let num = 0;
   (data || []).forEach((p) => {
