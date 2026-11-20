@@ -1,0 +1,127 @@
+"""Rating 3.0 — наша аппроксимация рейтинга HLTV 3.0.
+
+HLTV 3.0 (лето 2025) = Rating 2.1 с поправкой на экономику + метрика Round Swing.
+Шесть под-рейтингов: Kills, Damage, Survival, KAST, Multi-Kills, Round Swing.
+
+Здесь для каждого игрока за последние 8 ИГРОВЫХ ДНЕЙ считаются 6 под-рейтингов,
+нормируются к среднему по пулу (=1.0) и смешиваются с весами W. Итог имеет
+средний ≈ 1.00 по пулу и сравним с шкалой HLTV.
+
+Экономика: киллы взвешиваются по эквипу сторон в раунде (antieco-килл стоит
+дешевле). Точные веса HLTV не публикует — это наша прозрачная модель.
+"""
+import sqlite3
+from collections import defaultdict
+import statistics as st
+
+# --- параметры модели (наши; уточняются при подборе β) ---
+W = {"kills": 0.28, "dmg": 0.18, "surv": 0.10, "kast": 0.14, "multi": 0.10, "swing": 0.20}
+S_SWING = 13.0          # масштаб свинга (п.п./раунд → безразмерный индекс)
+ECO_FLOOR = 0.25        # вес antieco-килла (эквип жертвы << эквипа убийцы)
+
+
+def _side_maps(conn):
+    """(match_id, round) -> {'A': side, 'B': side} через дельты счёта."""
+    rounds = defaultdict(list)
+    for r in conn.execute(
+        "SELECT demo_match_id, number, winner_side, score_a, score_b, equip_a, equip_b "
+        "FROM demo_rounds ORDER BY demo_match_id, number"
+    ):
+        rounds[r["demo_match_id"]].append(r)
+    side_map, equip = {}, {}
+    for mid, rs in rounds.items():
+        pa = pb = 0
+        a_side = None
+        for r in rs:
+            ws = r["winner_side"]
+            if r["score_a"] > pa:
+                a_side = ws
+            elif r["score_b"] > pb:
+                a_side = "3" if ws == "2" else "2"
+            pa, pb = r["score_a"], r["score_b"]
+            if a_side:
+                side_map[(mid, r["number"])] = {"A": a_side,
+                                                "B": ("3" if a_side == "2" else "2")}
+            equip[(mid, r["number"])] = {"A": r["equip_a"], "B": r["equip_b"]}
+    return side_map, equip
+
+
+def _eco_weighted_kills(conn):
+    """Сумма эко-взвешенных киллов по игрокам."""
+    side_map, equip = _side_maps(conn)
+
+    def team_by_side(mid, rn, side):
+        m = side_map.get((mid, rn))
+        if not m:
+            return None
+        return "A" if m["A"] == side else "B"
+
+    out = defaultdict(float)
+    for k in conn.execute(
+        "SELECT demo_match_id, round_number, killer, victim_side, killer_side FROM demo_kills"
+    ):
+        mid, rn = k["demo_match_id"], k["round_number"]
+        vteam = team_by_side(mid, rn, k["victim_side"])
+        kteam = team_by_side(mid, rn, k["killer_side"])
+        if not vteam or not kteam:
+            out[k["killer"]] += 1.0
+            continue
+        ev, ek = equip[(mid, rn)][vteam], equip[(mid, rn)][kteam]
+        if not ev or not ek:
+            out[k["killer"]] += 1.0
+            continue
+        ratio = min(ev, ek) / max(ev, ek)
+        out[k["killer"]] += ECO_FLOOR + (1 - ECO_FLOOR) * ratio
+    return out
+
+
+def _agg(sel, ekills):
+    R = sum(x["rounds"] for x in sel) or 1
+    kills = sum(x["kills"] for x in sel)
+    deaths = sum(x["deaths"] for x in sel)
+    kast = sum(x["kast"] * x["rounds"] for x in sel) / R
+    adr = sum(x["adr"] * x["rounds"] for x in sel) / R
+    sw = sum(x["swing"] for x in sel)
+    swr = sum(x["swing_rounds"] for x in sel)
+    m2 = sum(x["multi_2k"] for x in sel)
+    m3 = sum(x["multi_3k"] for x in sel)
+    m4 = sum(x["multi_4k"] for x in sel)
+    m5 = sum(x["multi_5k"] for x in sel)
+    singles = kills - (2 * m2 + 3 * m3 + 4 * m4 + 5 * m5)
+    mk = (singles + 4 * m2 + 9 * m3 + 16 * m4 + 25 * m5) / R / 1.277
+    return {"ekpr": ekills / R, "adr": adr, "surv": (R - deaths) / R,
+            "kast": kast, "mk": mk, "swpr": (sw / swr if swr else 0.0)}
+
+
+def compute_rating3(conn):
+    """{player: rating3} за последние 8 игровых дней игрока. Средний по пулу ≈ 1.0."""
+    side_map, _ = _side_maps(conn)
+    ekills = _eco_weighted_kills(conn)
+    rows = conn.execute(
+        "SELECT dps.*, dm.match_date FROM demo_player_stats dps "
+        "JOIN demo_matches dm ON dps.demo_match_id = dm.id WHERE dm.match_date IS NOT NULL"
+    ).fetchall()
+    by = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        by[r["player_name"]][r["match_date"]].append(r)
+
+    agg = {}
+    for p, bd in by.items():
+        sel = [x for d in sorted(bd)[-8:] for x in bd[d]]
+        agg[p] = _agg(sel, ekills[p])
+    if not agg:
+        return {}
+    mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
+            ("ekpr", "adr", "surv", "kast", "mk", "swpr")}
+
+    def _idx(a):
+        return {
+            "kills": a["ekpr"] / mean["ekpr"],
+            "dmg": a["adr"] / mean["adr"],
+            "surv": a["surv"] / mean["surv"],
+            "kast": a["kast"] / mean["kast"],
+            "multi": a["mk"] / mean["mk"],
+            "swing": 1 + (a["swpr"] - mean["swpr"]) / S_SWING,
+        }
+
+    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 2) for p, a in agg.items()}

@@ -124,152 +124,16 @@ def _clutch_bonus(day, clutch_points):
     return CLUTCH_BONUS_PER_POINT * float(clutch_points or 0)
 
 
-def compute_day_impact(day_stats, maps):
-    if not day_stats or maps <= 0:
-        return 0.0
-
-    rounds = maps * 26
-    if rounds <= 0:
-        return 0.0
-
-    kills = float(day_stats["kills"] or 0)
-    deaths = float(day_stats["deaths"] or 0)
-    assists = float(day_stats["assists"] or 0)
-    adr = float(day_stats["adr"] or 70)
-    entries = float(day_stats["entries"] or 0) / maps
-    clutch_score = float(day_stats["clutch_score"] or 0) / maps
-    multi_score = float(day_stats["multi_score"] or 0) / maps
-    pm = float(day_stats["pm"] or 0) / maps
-
-    kpr = kills / rounds
-    dpr = deaths / rounds
-    apr = assists / rounds
-
-    return (
-        (kpr * 1.5)
-        - (dpr * 0.75)
-        + (apr * 0.6)
-        + (adr * 0.1)
-        + (entries * 1.5)
-        + (clutch_score * 1.5)
-        + (multi_score * 0.75)
-        + (pm * 0.15)
-    ) / 10
-
-
-def get_player_last8_impact_summary(conn, player_name, day_dates=None, day_maps=None):
-    if day_dates is None:
-        day_dates = get_player_last_dates(conn, player_name, 8)
-    if not day_dates:
-        return {
-            "player_name": player_name,
-            "games": 0,
-            "kd": 0.0,
-            "adr": 0.0,
-            "hs": 0.0,
-            "impact": 0.0,
-            "daily_impacts": [],
-        }
-
-    if day_maps is None:
-        day_maps = {day: estimate_day_maps(conn, day) for day in day_dates}
-
-    placeholders = ",".join("?" for _ in day_dates)
-    rows = conn.execute(
-        f"""
-        SELECT m.match_date,
-               SUM(ps.kills) AS kills,
-               SUM(ps.deaths) AS deaths,
-               SUM(ps.assists) AS assists,
-               ROUND(AVG(ps.adr), 1) AS adr,
-               ROUND(AVG(ps.hs_percent), 1) AS hs,
-               SUM(COALESCE(ps.fk, 0) - COALESCE(ps.fd, 0)) AS entries,
-               SUM(
-                   COALESCE(ps.clutch_1v5, 0) * 5
-                   + COALESCE(ps.clutch_1v4, 0) * 4
-                   + COALESCE(ps.clutch_1v3, 0) * 3
-                   + COALESCE(ps.clutch_1v2, 0) * 2
-                   + COALESCE(ps.clutch_1v1, 0)
-               ) AS clutch_score,
-               SUM(
-                   COALESCE(ps.multikill_5k, 0) * 5
-                   + COALESCE(ps.multikill_4k, 0) * 4
-                   + COALESCE(ps.multikill_3k, 0) * 3
-                   + COALESCE(ps.multikill_2k, 0) * 2
-               ) AS multi_score,
-               SUM(COALESCE(ps.plus_minus, 0)) AS pm
-        FROM player_stats ps
-        JOIN matches m ON ps.match_id = m.id
-        WHERE ps.player_name = ? AND m.match_date IN ({placeholders})
-        GROUP BY m.match_date
-        ORDER BY m.match_date
-        """,
-        (player_name, *day_dates),
-    ).fetchall()
-
-    daily_impacts = []
-    total_kills = total_deaths = 0
-    total_adr = total_hs = 0.0
-    impact_sum = 0.0
-
-    for row in rows:
-        maps = day_maps.get(row["match_date"], 0)
-        impact = compute_day_impact(row, maps)
-        impact_sum += impact
-        daily_impacts.append({"date": row["match_date"], "impact": round(impact, 2)})
-        total_kills += row["kills"] or 0
-        total_deaths += row["deaths"] or 0
-        total_adr += row["adr"] or 0
-        total_hs += row["hs"] or 0
-
-    games = len(rows)
-    if games:
-        avg_impact = round(impact_sum / games, 2)
-        kd = round(total_kills / max(total_deaths, 1), 2)
-        adr = round(total_adr / games, 1)
-        hs = round(total_hs / games, 1)
-    else:
-        avg_impact = 0.0
-        kd = 0.0
-        adr = 0.0
-        hs = 0.0
-
-    return {
-        "player_name": player_name,
-        "games": games,
-        "kd": kd,
-        "adr": adr,
-        "hs": hs,
-        "impact": avg_impact,
-        "daily_impacts": daily_impacts,
-    }
-
-
-# ── Все игроки (без фильтра по дням) ──
-ACTIVE_FILTER_SQL = ""
-
-
-def get_daily_impact_for_player(conn, player_name):
-    """Get a list of per-day impact values for the last 8 game dates."""
-    summary = get_player_last8_impact_summary(conn, player_name)
-    return summary["daily_impacts"]
-
-
-def get_impact_rating(limit=20):
+def get_rating3_map():
+    """{player: Rating 3.0} за последние 8 игровых дней игрока (см. rating3.py)."""
     conn = get_db()
-    rows = conn.execute(
-        f"SELECT DISTINCT ps.player_name FROM player_stats ps JOIN matches m ON ps.match_id = m.id WHERE 1=1 {ACTIVE_FILTER_SQL} ORDER BY ps.player_name"
-    ).fetchall()
-    players = []
-    for row in rows:
-        name = row["player_name"]
-        p_dates = get_player_last_dates(conn, name, 8)
-        p_maps = {d: estimate_day_maps(conn, d) for d in p_dates}
-        players.append(get_player_last8_impact_summary(conn, name, p_dates, p_maps))
-    players.sort(key=lambda x: (0 if x["games"] >= 3 else 1, -x["impact"], x["player_name"]))
-    players = players[:limit]
-    conn.close()
-    return players
+    try:
+        from rating3 import compute_rating3
+        return compute_rating3(conn)
+    except Exception:
+        return {}
+    finally:
+        conn.close()
 
 
 def get_kd_rating(limit=20):
@@ -465,6 +329,7 @@ def get_mvp_evp(limit=8):
     else:
         days = conn.execute("SELECT DISTINCT match_date FROM matches ORDER BY match_date DESC").fetchall()
     result = []
+    r3map = get_rating3_map()
     for d in days:
         day = d[0]
         matches_ = conn.execute(
@@ -506,7 +371,6 @@ def get_mvp_evp(limit=8):
         rounds = total_maps * 26
         rated = []
         for p in players:
-            impact_val = compute_day_impact(p, total_maps)
             kd = round(p["kills"] / max(p["deaths"], 1), 2)
             kpr = p["kills"] / rounds if rounds else 0
             dpr = p["deaths"] / rounds if rounds else 0
@@ -517,9 +381,8 @@ def get_mvp_evp(limit=8):
             rated.append({
                 "name": p["player_name"], "team": p["team"][-1],
                 "kills": p["kills"], "deaths": p["deaths"], "kd": kd,
-                "adr": p["adr"], "impact": round(impact_val, 2),
+                "adr": p["adr"], "rating3": r3map.get(p["player_name"]),
                 "rating20": round(r20, 3),
-                "_iv": impact_val,
                 "_score": score
             })
 
@@ -528,10 +391,9 @@ def get_mvp_evp(limit=8):
             continue
 
         mvp = max(winners, key=lambda x: x["_score"])
-        worst = min(rated, key=lambda x: x["_iv"])
+        worst = min(rated, key=lambda x: x["_score"])
         rest = sorted([p for p in rated if p["name"] != mvp["name"]], key=lambda x: x["_score"], reverse=True)
         for p in rated:
-            p.pop("_iv", None)
             p.pop("_score", None)
         result.append({
             "date": day, "maps": total_maps, "winner": winner_team[-1],
@@ -544,7 +406,7 @@ def get_mvp_evp(limit=8):
                 "deaths": worst["deaths"],
                 "kd": worst["kd"],
                 "adr": worst["adr"],
-                "impact": worst["impact"],
+                "rating3": worst["rating3"],
             }
         })
     conn.close()
@@ -562,7 +424,7 @@ def get_medals_stats():
         rows = []
         if has_table:
             rows = conn.execute(
-                "SELECT match_date, player_name, medal, impact, kd, adr FROM medal_history"
+                "SELECT match_date, player_name, medal, kd, adr FROM medal_history"
             ).fetchall()
     except Exception:
         rows = []
@@ -577,7 +439,7 @@ def get_medals_stats():
         name = r["player_name"]
         st = stats.setdefault(name, {
             "player_name": name, "mvp_count": 0, "evp_count": 0, "worst_count": 0,
-            "medals_total": 0, "_impact_sum": 0.0, "_kd_sum": 0.0, "_adr_sum": 0.0,
+            "medals_total": 0, "_kd_sum": 0.0, "_adr_sum": 0.0,
             "_medal_days": 0,
         })
         medal = (r["medal"] or "").upper()
@@ -589,7 +451,6 @@ def get_medals_stats():
             st["worst_count"] += 1
         if medal in ("MVP", "EVP"):
             st["medals_total"] += 1
-            st["_impact_sum"] += float(r["impact"] or 0)
             st["_kd_sum"] += float(r["kd"] or 0)
             st["_adr_sum"] += float(r["adr"] or 0)
             st["_medal_days"] += 1
@@ -613,13 +474,12 @@ def get_medals_stats():
             "evp_count": st["evp_count"],
             "worst_count": st["worst_count"],
             "medals_total": st["medals_total"],
-            "avg_impact": round(st["_impact_sum"] / md, 2),
             "avg_kd": round(st["_kd_sum"] / md, 2),
             "avg_adr": round(st["_adr_sum"] / md, 1),
             "games": games_map.get(name, 0),
         })
 
-    out.sort(key=lambda x: (-x["medals_total"], -x["mvp_count"], -x["avg_impact"], x["player_name"]))
+    out.sort(key=lambda x: (-x["medals_total"], -x["mvp_count"], -x["avg_kd"], x["player_name"]))
     return out
 
 
@@ -640,7 +500,6 @@ def _get_medals_stats_computed():
                 "evp_count": 0,
                 "worst_count": 0,
                 "medals_total": 0,
-                "_impact_sum": 0.0,
                 "_kd_sum": 0.0,
                 "_adr_sum": 0.0,
                 "_medal_days": 0,
@@ -649,7 +508,6 @@ def _get_medals_stats_computed():
             stats["medals_total"] += 1
             stats["_kd_sum"] += float(mvp.get("kd") or 0)
             stats["_adr_sum"] += float(mvp.get("adr") or 0)
-            stats["_impact_sum"] += float(mvp.get("impact") or 0)
             stats["_medal_days"] += 1
 
         for evp in day.get("evp", []):
@@ -662,7 +520,6 @@ def _get_medals_stats_computed():
                 "evp_count": 0,
                 "worst_count": 0,
                 "medals_total": 0,
-                "_impact_sum": 0.0,
                 "_kd_sum": 0.0,
                 "_adr_sum": 0.0,
                 "_medal_days": 0,
@@ -671,7 +528,6 @@ def _get_medals_stats_computed():
             stats["medals_total"] += 1
             stats["_kd_sum"] += float(evp.get("kd") or 0)
             stats["_adr_sum"] += float(evp.get("adr") or 0)
-            stats["_impact_sum"] += float(evp.get("impact") or 0)
             stats["_medal_days"] += 1
 
         worst = day.get("worst")
@@ -683,7 +539,6 @@ def _get_medals_stats_computed():
                 "evp_count": 0,
                 "worst_count": 0,
                 "medals_total": 0,
-                "_impact_sum": 0.0,
                 "_kd_sum": 0.0,
                 "_adr_sum": 0.0,
                 "_medal_days": 0,
@@ -706,16 +561,12 @@ def _get_medals_stats_computed():
     out = []
     for name, stats in medal_stats.items():
         medal_days = stats["_medal_days"] or 1
-        # все медали считаем за всё время: impact — среднее по медальным дням,
-        # а не по окну последних 8 игровых дней
-        avg_impact = round(stats["_impact_sum"] / medal_days, 2)
         out.append({
             "player_name": name,
             "mvp_count": stats["mvp_count"],
             "evp_count": stats["evp_count"],
             "worst_count": stats["worst_count"],
             "medals_total": stats["medals_total"],
-            "avg_impact": avg_impact,
             "avg_kd": round(stats["_kd_sum"] / medal_days, 2),
             "avg_adr": round(stats["_adr_sum"] / medal_days, 1),
             "games": games_map.get(name, 0),
@@ -723,7 +574,7 @@ def _get_medals_stats_computed():
 
     conn.close()
 
-    out.sort(key=lambda x: (-x["medals_total"], -x["mvp_count"], -x["avg_impact"], x["player_name"]))
+    out.sort(key=lambda x: (-x["medals_total"], -x["mvp_count"], -x["avg_kd"], x["player_name"]))
     return out
 
 
@@ -788,43 +639,73 @@ def get_entry_rating(limit=20):
 
 
 def get_demo_stats(limit=50):
-    """Метрики из демок (csda) за ПОСЛЕДНИЙ игровой день + свинг (WPA)."""
+    """Демо-метрики (csda) ЗА ПОСЛЕДНИЕ 8 ИГРОВЫХ ДНЕЙ КАЖДОГО ИГРОКА + свинг (WPA)."""
     conn = get_db()
     try:
-        last = conn.execute(
-            "SELECT MAX(match_date) FROM demo_matches WHERE match_date IS NOT NULL"
-        ).fetchone()[0]
-        if not last:
-            conn.close()
-            return []
-        sql = """
+        rows = conn.execute("""
             SELECT dps.player_name,
-                   COUNT(DISTINCT dm.id) AS maps,
-                   ROUND(AVG(dps.rating2), 2) AS rating2,
-                   ROUND(AVG(dps.kast), 1) AS kast,
-                   ROUND(AVG(dps.adr), 1) AS adr,
-                   ROUND(AVG(dps.hs_percent), 1) AS hs,
-                   ROUND(AVG(dps.util_dmg_per_round), 1) AS util_pr,
-                   SUM(dps.kills) AS kills,
-                   SUM(dps.deaths) AS deaths,
-                   SUM(dps.first_kills) AS first_kills,
-                   SUM(dps.trade_kills) AS trade_kills,
-                   SUM(dps.clutch_won_1v1 + dps.clutch_won_1v2 + dps.clutch_won_1v3
-                       + dps.clutch_won_1v4 + dps.clutch_won_1v5) AS clutches,
-                   ROUND(SUM(dps.swing), 2) AS swing,
-                   ROUND(SUM(dps.swing) / NULLIF(SUM(dps.swing_rounds), 0), 3) AS swing_per_round
+                   dm.id AS mid,
+                   dm.match_date AS match_date,
+                   dps.rating2, dps.kast, dps.adr, dps.hs_percent,
+                   dps.util_dmg_per_round, dps.kills, dps.deaths,
+                   dps.first_kills, dps.trade_kills,
+                   (COALESCE(dps.clutch_won_1v1,0)+COALESCE(dps.clutch_won_1v2,0)
+                    +COALESCE(dps.clutch_won_1v3,0)+COALESCE(dps.clutch_won_1v4,0)
+                    +COALESCE(dps.clutch_won_1v5,0)) AS clutches,
+                   COALESCE(dps.swing,0) AS swing,
+                   COALESCE(dps.swing_rounds,0) AS swing_rounds
             FROM demo_player_stats dps
             JOIN demo_matches dm ON dps.demo_match_id = dm.id
-            WHERE dm.match_date = ?
-            GROUP BY dps.player_name
-            ORDER BY CASE WHEN maps >= 3 THEN 0 ELSE 1 END, swing_per_round DESC
-            LIMIT ?
-        """
-        rows = conn.execute(sql, (last, limit)).fetchall()
+            WHERE dm.match_date IS NOT NULL
+        """).fetchall()
     except sqlite3.OperationalError:
         rows = []
+    try:
+        from rating3 import compute_rating3
+        r3map = compute_rating3(conn)   # Rating 3.0 по пулу (последние 8 дней)
+    except Exception:
+        r3map = {}
     conn.close()
-    return [dict(r) for r in rows]
+
+    from collections import defaultdict
+    by_player = defaultdict(lambda: defaultdict(list))
+    for r in rows:
+        by_player[r["player_name"]][r["match_date"]].append(r)
+
+    def _avg(sel, key):
+        vals = [r[key] for r in sel if r[key] is not None]
+        return round(sum(vals) / len(vals), 2) if vals else None
+
+    out = []
+    for player, bydate in by_player.items():
+        dates = sorted(bydate.keys())[-8:]          # последние 8 игровых дней игрока
+        sel = [r for d in dates for r in bydate[d]]
+        swing = sum(r["swing"] for r in sel)
+        swing_rounds = sum(r["swing_rounds"] for r in sel)
+        r2 = _avg(sel, "rating2")
+        spr = round(swing / swing_rounds, 3) if swing_rounds else None
+        rating3 = r3map.get(player, r2)   # Rating 3.0 (см. rating3.py)
+        out.append({
+            "player_name": player,
+            "maps": len({r["mid"] for r in sel}),
+            "rating2": r2,
+            "rating3": rating3,
+            "kast": _avg(sel, "kast"),
+            "adr": _avg(sel, "adr"),
+            "hs": _avg(sel, "hs_percent"),
+            "util_pr": _avg(sel, "util_dmg_per_round"),
+            "kills": sum(r["kills"] for r in sel),
+            "deaths": sum(r["deaths"] for r in sel),
+            "first_kills": sum(r["first_kills"] for r in sel),
+            "trade_kills": sum(r["trade_kills"] for r in sel),
+            "clutches": sum(r["clutches"] for r in sel),
+            "swing": round(swing, 2),
+            "swing_per_round": spr,
+        })
+    # игроки с >=3 мап впереди, затем по Rating 3.0
+    out = [x for x in out if x["maps"] >= 9]        # отсекаем малый объём: менее 9 карт
+    out.sort(key=lambda x: (x["maps"] < 3, -(x["rating3"] or 0)))
+    return out[:limit]
 
 
 def get_player_card(player_name):
@@ -895,10 +776,6 @@ def get_player_card(player_name):
 
 # ── API endpoints ──
 
-@app.get("/api/impact")
-def api_impact():
-    return get_impact_rating()
-
 @app.get("/api/kd")
 def api_kd():
     return get_kd_rating()
@@ -966,7 +843,6 @@ def api_last_mvp():
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    impact = get_impact_rating()
     mvp_data = get_mvp_evp()
     last_day = mvp_data[0] if mvp_data else None
     mvp_photo = None
@@ -974,7 +850,6 @@ def index(request: Request):
         mvp_photo = find_player_photo(last_day["mvp"]["name"])
     return templates.TemplateResponse("index.html", {
         "request": request,
-        "impact": impact,
         "last_day": last_day,
         "mvp_photo": mvp_photo
     })

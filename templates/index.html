@@ -14,7 +14,7 @@
     --text: #e2e4f0;
     --text-dim: #6b6d8a;
     --accent: #4f7ef6;
-    --impact: #00d4ff;
+    --accent: #00d4ff;
     --gold: #ffd700;
     --orange: #ff6b35;
     --pink: #ff2d55;
@@ -93,7 +93,7 @@
   }
   
   td.num { font-variant-numeric: tabular-nums; text-align: center; width: 32px; }
-  td.impact { color: var(--impact); font-weight: 700; font-size: .95rem; }
+  td.hi { color: var(--accent); font-weight: 700; font-size: .95rem; }
   td.gold { color: var(--gold); font-weight: 700; }
   td.green { color: #4caf50; font-weight: 600; }
   td.red { color: var(--pink); }
@@ -119,7 +119,7 @@
   }
   .match-card .teams { display: flex; align-items: center; gap: 12px; }
   .match-card .score { font-weight: 700; font-size: 1rem; min-width: 40px; text-align: center; }
-  .match-card .score.win { color: var(--impact); }
+  .match-card .score.win { color: var(--accent); }
   .match-card .date { color: var(--text-dim); font-size: .78rem; }
   .match-card .players { color: var(--text-dim); font-size: .78rem; }
 
@@ -129,7 +129,7 @@
   }
   .mvp-card h3 { font-size: .9rem; margin-bottom: 8px; }
   .mvp-card h3 span { color: var(--text-dim); font-weight: 400; }
-  .mvp-card .mvp-name { color: var(--impact); font-weight: 700; font-size: 1rem; }
+  .mvp-card .mvp-name { color: var(--accent); font-weight: 700; font-size: 1rem; }
   .mvp-card .evp-name { color: var(--text); }
   .mvp-card .stat { color: var(--text-dim); font-size: .8rem; }
 
@@ -208,8 +208,8 @@
     text-underline-offset: 3px;
   }
   td.name:hover, .mvp-name:hover, .evp-name:hover, .nick:hover, .hero-name:hover, .p-link:hover {
-    color: var(--impact);
-    text-decoration-color: var(--impact);
+    color: var(--accent);
+    text-decoration-color: var(--accent);
   }
   .p-link { border-bottom: none; }
   .modal-backdrop {
@@ -278,7 +278,7 @@
       <div class="hero-metrics">
         <div class="metric"><div class="m-val">{{ "%.2f"|format(last_day.mvp.kd) }}</div><div class="m-lbl">K/D</div></div>
         <div class="metric"><div class="m-val">{{ "%.1f"|format(last_day.mvp.adr) }}</div><div class="m-lbl">ADR</div></div>
-        <div class="metric"><div class="m-val">{{ "%.2f"|format(last_day.mvp.impact) }}</div><div class="m-lbl">IMP</div></div>
+        <div class="metric"><div class="m-val">{{ "%.2f"|format(last_day.mvp.rating3) if last_day.mvp.rating3 is not none else "—" }}</div><div class="m-lbl">RATING 3.0</div></div>
       </div>
     </div>
     <div class="hero-side">
@@ -286,14 +286,14 @@
       <div class="evp-row">
         <span class="rank">EVP</span>
         <span class="nick">{{ e.name }}</span>
-        <span class="vals">K/D {{ "%.2f"|format(e.kd) }} · ADR {{ "%.1f"|format(e.adr) }} · IMP {{ "%.2f"|format(e.impact) }}</span>
+        <span class="vals">K/D {{ "%.2f"|format(e.kd) }} · ADR {{ "%.1f"|format(e.adr) }} · R3 {{ "%.2f"|format(e.rating3) if e.rating3 is not none else "—" }}</span>
       </div>
       {% endfor %}
       {% if last_day.worst %}
       <div class="evp-row worst-row">
         <span class="rank">🐰</span>
         <span class="nick">{{ last_day.worst.name }}</span>
-        <span class="vals">K/D {{ "%.2f"|format(last_day.worst.kd) }} · ADR {{ "%.1f"|format(last_day.worst.adr) }} · IMP {{ "%.2f"|format(last_day.worst.impact) }}</span>
+        <span class="vals">K/D {{ "%.2f"|format(last_day.worst.kd) }} · ADR {{ "%.1f"|format(last_day.worst.adr) }} · R3 {{ "%.2f"|format(last_day.worst.rating3) if last_day.worst.rating3 is not none else "—" }}</span>
       </div>
       {% endif %}
     </div>
@@ -306,7 +306,7 @@
   </div>
 
   <div class="filters">
-    <button class="filter-btn active" data-tab="impact">Импакт</button>
+    <button class="filter-btn active" data-tab="demo">Рейтинг 3.0</button>
     <button class="filter-btn" data-tab="kd">K/D / ADR</button>
     <button class="filter-btn" data-tab="winrate">Винрейт</button>
     <button class="filter-btn" data-tab="days">По дням</button>
@@ -315,57 +315,6 @@
     <button class="filter-btn" data-tab="clutches">Клатчи</button>
     <button class="filter-btn" data-tab="hs">HS%</button>
     <button class="filter-btn" data-tab="entry">Энтри</button>
-    <button class="filter-btn" data-tab="demo">Демо-метрики</button>
-  </div>
-
-  <div class="formula">
-    Impact = (KPR*1.5 - DPR*0.75 + APR*0.6 + ADR*0.1 + entries/maps*1.5 + clutch/maps*1.5 + multi/maps*0.75 + pm/maps*0.15) / 10
-  </div>
-
-  <div id="tab-impact" class="tab-content active">
-    <div class="rating-title"><span class="star">★</span> Импакт-рейтинг <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· за 8 игровых дней игрока</span></div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>#</th><th>ИГРОК</th><th>ДНЕЙ</th><th>ИМПАКТ</th><th>K/D</th><th>ADR</th><th>ГРАФИК</th></tr></thead>
-        <tbody>
-          {% set ns = namespace(num=0) %}
-          {% for p in impact %}
-          {% if p.games >= 3 %}{% set ns.num = ns.num + 1 %}{% endif %}
-          <tr>
-            <td class="num">{% if p.games >= 3 %}{{ ns.num }}{% else %}-{% endif %}</td>
-            <td class="name">{{ p.player_name }}</td>
-            <td class="games">{{ p.games }}</td>
-            <td class="impact">{{ "%.2f"|format(p.impact) }}</td>
-            <td class="kd">{{ "%.2f"|format(p.kd) }}</td>
-            <td class="adr">{{ "%.1f"|format(p.adr) }}</td>
-            <td style="padding:4px 8px;">
-          {% set impacts = p.get('daily_impacts', []) %}
-          {% if impacts|length > 1 %}
-          <svg width="100" height="30" viewBox="0 0 100 30" style="display:block;">
-            <polyline
-              fill="none"
-              stroke="#ff6b9d"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              points="{% for item in impacts %}{{ loop.index0 * (100 // (impacts|length - 1)) }},{{ 30 - (item.impact / 3.5 * 30)|round(1) }}{% if not loop.last %} {% endif %}{% endfor %}"
-            />
-          </svg>
-          {% elif impacts|length == 1 %}
-          <svg width="100" height="30" viewBox="0 0 100 30" style="display:block;">
-            <circle cx="50" cy="{{ 30 - (impacts[0].impact / 3.5 * 30)|round(1) }}" r="3" fill="#ff6b9d" />
-          </svg>
-          {% else %}
-          <!-- no data -->
-          {% endif %}
-        </td>
-          </tr>
-          {% else %}
-          <tr><td class="empty" colspan="7">Нет данных</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
   </div>
 
   <!-- Tab: K/D -->
@@ -391,7 +340,7 @@
 
   <!-- Tab: Entry -->
   <div id="tab-entry" class="tab-content"><div class="loading" id="load-entry"></div></div>
-  <div id="tab-demo" class="tab-content"><div class="loading" id="load-demo"></div></div>
+  <div id="tab-demo" class="tab-content active"><div class="loading" id="load-demo"></div></div>
 
 </div>
 
@@ -409,7 +358,7 @@ function renderKD(data) {
   let num = 0;
   data.forEach((p,i) => {
     if (p.games >= 3) num++;
-    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="impact">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
+    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="hi">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-kd').outerHTML = h;
@@ -420,7 +369,7 @@ function renderHS(data) {
   let num = 0;
   data.forEach((p,i) => {
     if (p.games >= 3) num++;
-    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="impact">${p.hs.toFixed(1)}%</td><td class="kd">${p.kd.toFixed(2)}</td><td class="kd">${p.kills}</td></tr>`;
+    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="hi">${p.hs.toFixed(1)}%</td><td class="kd">${p.kd.toFixed(2)}</td><td class="kd">${p.kills}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-hs').outerHTML = h;
@@ -433,7 +382,7 @@ function renderEntry(data) {
     if (p.games >= 3) num++;
     const diff = Number(p.diff || 0);
     const cls = diff > 0 ? 'green' : (diff < 0 ? 'red' : 'kd');
-    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="impact">${p.fk}</td><td class="kd">${p.fd}</td><td class="${cls}">${diff > 0 ? '+' : ''}${diff}</td><td class="kd">${Number(p.fk_avg || 0).toFixed(2)}</td><td class="kd">${Number(p.fd_avg || 0).toFixed(2)}</td></tr>`;
+    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td><td class="hi">${p.fk}</td><td class="kd">${p.fd}</td><td class="${cls}">${diff > 0 ? '+' : ''}${diff}</td><td class="kd">${Number(p.fk_avg || 0).toFixed(2)}</td><td class="kd">${Number(p.fd_avg || 0).toFixed(2)}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-entry').outerHTML = h;
@@ -446,7 +395,7 @@ function renderWinrate(data) {
     if (p.played >= 3) num++;
     const color = p.wr >= 60 ? 'green' : (p.wr >= 45 ? 'kd' : 'red');
     const coloredBar = p.bar.split('').map(c => c === 'W' ? `<span class="wr-w">W</span>` : `<span class="wr-l">L</span>`).join('');
-    h += `<tr><td class="num">${p.played >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.name)}</td><td class="games">${p.played}</td><td class="green">${p.won}</td><td class="red">${p.lost}</td><td class="impact">${p.wr}%</td><td class="${color}">${coloredBar}</td></tr>`;
+    h += `<tr><td class="num">${p.played >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.name)}</td><td class="games">${p.played}</td><td class="green">${p.won}</td><td class="red">${p.lost}</td><td class="hi">${p.wr}%</td><td class="${color}">${coloredBar}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-winrate').outerHTML = h;
@@ -458,7 +407,7 @@ function renderDays(data) {
     h += `<div class="rating-title" style="margin-top:20px;">📅 ${d.date}</div>`;
     h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>K/D</th><th>ADR</th><th>HS%</th><th>+/-</th><th>K</th><th>D</th></tr></thead><tbody>';
     d.players.forEach((p,i) => {
-      h += `<tr><td class="num">${i+1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="impact">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.hs.toFixed(1)}%</td><td class="${p.pm > 0 ? 'green' : 'red'}">${p.pm > 0 ? '+' : ''}${p.pm}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
+      h += `<tr><td class="num">${i+1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="hi">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.hs.toFixed(1)}%</td><td class="${p.pm > 0 ? 'green' : 'red'}">${p.pm > 0 ? '+' : ''}${p.pm}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
     });
     h += '</tbody></table></div>';
   });
@@ -470,15 +419,15 @@ function renderMVP(data) {
   data.forEach(d => {
     h += '<div class="mvp-card">';
     h += `<h3>📅 ${d.date} <span>(${d.maps} карты, победила ${d.winner == 'A' ? 'Team A' : 'Team B'})</span></h3>`;
-    h += `<div><span style="color:var(--impact);font-weight:700;">MVP 🏆</span> <span class="mvp-name">${escapeHTML(d.mvp.name)}</span> `;
-    h += `<span class="stat">K/D ${d.mvp.kd} ADR ${d.mvp.adr} IMP ${d.mvp.impact}</span></div>`;
+    h += `<div><span style="color:var(--accent);font-weight:700;">MVP 🏆</span> <span class="mvp-name">${escapeHTML(d.mvp.name)}</span> `;
+    h += `<span class="stat">K/D ${d.mvp.kd} ADR ${d.mvp.adr} R3 ${d.mvp.rating3 != null ? Number(d.mvp.rating3).toFixed(2) : '—'}</span></div>`;
     d.evp.forEach(e => {
       h += `<div style="margin-top:4px;"><span style="color:var(--gold);">EVP</span> <span class="evp-name">${escapeHTML(e.name)}</span> `;
-      h += `<span class="stat">K/D ${e.kd} ADR ${e.adr} IMP ${e.impact}</span></div>`;
+      h += `<span class="stat">K/D ${e.kd} ADR ${e.adr} R3 ${e.rating3 != null ? Number(e.rating3).toFixed(2) : '—'}</span></div>`;
     });
     if (d.worst) {
       h += `<div style="margin-top:6px;"><span style="color:var(--pink);font-weight:700;">🐰 Ушастая медаль</span> <span class="mvp-name" style="color:var(--pink);">${escapeHTML(d.worst.name)}</span> `;
-      h += `<span class="stat">K/D ${d.worst.kd} ADR ${d.worst.adr} IMP ${d.worst.impact}</span></div>`;
+      h += `<span class="stat">K/D ${d.worst.kd} ADR ${d.worst.adr} R3 ${d.worst.rating3 != null ? Number(d.worst.rating3).toFixed(2) : '—'}</span></div>`;
     }
     h += '</div>';
   });
@@ -491,9 +440,9 @@ function renderMedals(data) {
     return;
   }
 
-  let h = '<div class="rating-title"><span class="star">★</span> Медали MVP / EVP <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· за всё время</span></div><div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>🏆 MVP</th><th>EVP</th><th>ВСЕГО</th><th>🐰 УШИ</th><th>ИМПАКТ (ср)</th><th>K/D (ср)</th><th>ADR (ср)</th></tr></thead><tbody>';
+  let h = '<div class="rating-title"><span class="star">★</span> Медали MVP / EVP <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· за всё время</span></div><div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>🏆 MVP</th><th>EVP</th><th>ВСЕГО</th><th>🐰 УШИ</th><th>K/D (ср)</th><th>ADR (ср)</th></tr></thead><tbody>';
   data.forEach((p, i) => {
-    h += `<tr><td class="num">${i + 1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="gold">${p.mvp_count}</td><td class="kd">${p.evp_count}</td><td class="impact">${p.medals_total}</td><td class="red">${p.worst_count || 0}</td><td class="impact">${Number(p.avg_impact).toFixed(2)}</td><td class="kd">${Number(p.avg_kd).toFixed(2)}</td><td class="adr">${Number(p.avg_adr).toFixed(1)}</td></tr>`;
+    h += `<tr><td class="num">${i + 1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="gold">${p.mvp_count}</td><td class="kd">${p.evp_count}</td><td class="hi">${p.medals_total}</td><td class="red">${p.worst_count || 0}</td><td class="kd">${Number(p.avg_kd).toFixed(2)}</td><td class="adr">${Number(p.avg_adr).toFixed(1)}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-medals').outerHTML = h;
@@ -522,23 +471,38 @@ function renderClutches(data) {
     h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td>`
        + `<td>${p.c5 || 0}</td><td>${p.c4 || 0}</td><td>${p.c3 || 0}</td><td>${p.c2 || 0}</td><td>${p.c1 || 0}</td>`
        + `<td class="gold">${p.total || 0}</td><td class="kd">${p.score || 0}</td>`
-       + `<td class="impact">${Number(p.score_per_day != null ? p.score_per_day : 0).toFixed(2)}</td></tr>`;
+       + `<td class="hi">${Number(p.score_per_day != null ? p.score_per_day : 0).toFixed(2)}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-clutches').outerHTML = h;
 }
 
 function renderDemo(data) {
-  let h = '<div class="rating-title"><span class="star">★</span> Демо-метрики <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· последний игровой день · из .dem (cs-demo-analyzer)</span></div>';
-  h += '<div style="font-size:.76rem;color:var(--text-dim);margin:-4px 0 10px;line-height:1.6;">'
-     + '<b style="color:var(--text);">RATING 2.0</b> — рейтинг HLTV 2.0. '
-     + '<b style="color:var(--text);">SWING/раунд</b> — упрощённый Round Swing (HLTV 3.0): насколько киллы (+) и смерти (−) меняли шанс команды выиграть раунд. Модель учитывает живых, бомбу и экономику. В процентах, сортировка по свингу.</div>';
-  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>КАРТ</th><th>RATING 2.0</th><th>SWING/раунд</th><th>ADR</th><th>HS%</th><th>КЛАТЧИ</th></tr></thead><tbody>';
+  let h = '<div class="rating-title"><span class="star">★</span> <span style="white-space:nowrap;">Рейтинг 3.0</span></div>';
+  h += '<div style="font-size:.72rem;color:var(--text-dim);font-weight:400;margin:-6px 0 12px;">последние 8 игровых дней · из .dem (cs-demo-analyzer)</div>';
+  h += '<details style="font-size:.78rem;color:var(--text-dim);margin:-4px 0 12px;line-height:1.7;max-width:840px;">'
+     + '<summary style="cursor:pointer;color:var(--text);">Как считается Рейтинг 3.0 и свинг</summary>'
+     + '<div style="margin-top:8px;">'
+     + '<b style="color:var(--text);">Как считается SWING за раунд</b><br>'
+     + 'Свинг (<b style="color:var(--text);">Round Swing / WPA</b>) — это на сколько в среднем игрок менял шанс своей команды выиграть раунд, по всем раундам за последние 8 игровых дней.<br>'
+     + '<b style="color:var(--text);">1.</b> Для каждого раунда модель оценивает шанс победы стороны CT по обстановке: перевес по живым, поставлена ли бомба, перевес по деньгам (эквипу).<br>'
+     + '<b style="color:var(--text);">2.</b> Каждое убийство сдвигает этот шанс на ΔP: убийца улучшает шансы своей команды и получает плюс; погибший и его ассистенты — минус.<br>'
+     + '<b style="color:var(--text);">3.</b> Вклады суммируются по всем раундам и делятся на число раундов → <b style="color:var(--text);">свинг за раунд</b> в процентных пунктах (п.п.).<br>'
+     + '<b style="color:var(--text);">Что влияет на свинг:</b> перевес по живым (убийства/смерти) — главный фактор; поставленная бомба; перевес по деньгам (эквипу) команд. Ассисты учитываются с меньшим весом.<br>'
+     + '<b style="color:var(--text);">Как читать:</b> <span class="green">плюс</span> — игрок в среднем приносил пользу, <span class="red">минус</span> — чаще вредил. Сортировка — по убыванию Rating 3.0.<br>'
+     + '<b style="color:var(--text);">RATING 3.0</b> — наша аппроксимация рейтинга HLTV 3.0. Собирается из 6 под-рейтингов: <b style="color:var(--text);">Kills, Damage, Survival, KAST, Multi-Kills, Round Swing</b>, с поправкой на <b style="color:var(--text);">экономику</b> (antieco-киллы весят меньше). Средний ≈ 1.00. Точные веса HLTV не публикует — это наша прозрачная модель.<br>'
+     + '<details style="margin-top:6px;"><summary style="cursor:pointer;">формула модели</summary>'
+     + '<div style="margin-top:6px;font-family:monospace;background:rgba(255,255,255,.05);padding:8px 10px;border-radius:6px;">'
+     + 'P(CT) = 1 / (1 + e<sup>−z</sup>)<br>'
+     + 'z = 4.23·ln((CT+0.5)/(T+0.5)) − 0.82·[бомба] + 0.84·ln((эквип_CT+1000)/(эквип_T+1000)) + 0.10<br>'
+     + '<span style="color:var(--text-dim);">β подобраны на <b>712 наших раундах</b> (MAP-логистическая регрессия); у коллег были 3.88/−0.97/1.12/0.16.</span>'
+     + '</div></details></div></details>';
+  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>КАРТ</th><th>RATING 3.0</th><th>SWING/раунд</th><th>ADR</th><th>HS%</th><th>КЛАТЧИ</th></tr></thead><tbody>';
   let num = 0;
   (data || []).forEach((p) => {
     if (p.maps >= 3) num++;
     h += `<tr><td class="num">${p.maps >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.maps}</td>`
-       + `<td class="impact">${Number(p.rating2||0).toFixed(2)}</td>`
+       + `<td class="hi">${Number(p.rating3||0).toFixed(2)}</td>`
        + (() => { const s = Number(p.swing_per_round||0); return `<td class="${s>=0?'green':'red'}">${s>=0?'+':''}${s.toFixed(1)}%</td>`; })()
        + `<td class="adr">${Number(p.adr||0).toFixed(1)}</td><td class="kd">${Number(p.hs||0).toFixed(0)}</td>`
        + `<td class="kd">${p.clutches||0}</td></tr>`;
@@ -572,8 +536,6 @@ document.querySelectorAll('.filter-btn').forEach(btn => {
     const el = document.getElementById('tab-' + tab);
     el.classList.add('active');
     
-    if (tab === 'impact') return; // server-rendered
-    
     if (loaded.has(tab)) return; // already loaded
     
     try {
@@ -586,6 +548,23 @@ document.querySelectorAll('.filter-btn').forEach(btn => {
     }
   });
 });
+
+// Автозагрузка активной вкладки при открытии сайта (Рейтинг 3.0 — первая)
+(async function initActiveTab() {
+  const active = document.querySelector('.filter-btn.active');
+  if (!active) return;
+  const tab = active.dataset.tab;
+  if (loaded.has(tab) || !TABS[tab]) return;
+  try {
+    const resp = await fetch(TABS[tab].url);
+    const data = await resp.json();
+    TABS[tab].render(data);
+    loaded.add(tab);
+  } catch(e) {
+    const el = document.querySelector('#tab-' + tab + ' .loading');
+    if (el) el.outerHTML = '<div class="empty">Ошибка загрузки</div>';
+  }
+})();
 /* ——— Карточка игрока ——— */
 const playerModal = document.getElementById('player-modal');
 
@@ -630,7 +609,7 @@ function renderPlayer(el, d) {
     h += '<div class="rating-title" style="font-size:.95rem;margin-bottom:8px;"><span class="star">★</span> По дням</div>';
     h += '<div class="table-wrap"><table><thead><tr><th>ДАТА</th><th>K/D</th><th>ADR</th><th>HS%</th><th>FK</th><th>FD</th><th>+/-</th></tr></thead><tbody>';
     d.by_day.forEach(x => {
-      h += '<tr><td class="date">' + x.date + '</td><td class="impact">' + fmtNum(x.kd) + '</td><td class="adr">' + fmtNum(x.adr, 1) + '</td><td class="kd">' + fmtNum(x.hs, 1) + '%</td><td class="kd">' + (x.fk || 0) + '</td><td class="kd">' + (x.fd || 0) + '</td><td class="' + (x.pm > 0 ? 'green' : 'red') + '">' + (x.pm > 0 ? '+' : '') + (x.pm || 0) + '</td></tr>';
+      h += '<tr><td class="date">' + x.date + '</td><td class="hi">' + fmtNum(x.kd) + '</td><td class="adr">' + fmtNum(x.adr, 1) + '</td><td class="kd">' + fmtNum(x.hs, 1) + '%</td><td class="kd">' + (x.fk || 0) + '</td><td class="kd">' + (x.fd || 0) + '</td><td class="' + (x.pm > 0 ? 'green' : 'red') + '">' + (x.pm > 0 ? '+' : '') + (x.pm || 0) + '</td></tr>';
     });
     h += '</tbody></table></div>';
   }
