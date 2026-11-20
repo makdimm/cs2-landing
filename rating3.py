@@ -124,7 +124,7 @@ def compute_rating3(conn):
             "swing": 1 + (a["swpr"] - mean["swpr"]) / S_SWING,
         }
 
-    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 2) for p, a in agg.items()}
+    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 3) for p, a in agg.items()}
 
 
 # ── Вариант «за конкретные игровые дни» (для MVP/EVP/ушастой дня) ──
