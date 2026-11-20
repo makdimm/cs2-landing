@@ -125,3 +125,93 @@ def compute_rating3(conn):
         }
 
     return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 2) for p, a in agg.items()}
+
+
+# ── Вариант «за конкретные игровые дни» (для MVP/EVP/ушастой дня) ──
+# Дневные номинации считаются по Rating 3.0 ИМЕННО этого дня, а не по 8-дневному
+# агрегату игрока. Нормировка — по среднему среди игроков, попавших в эти дни.
+
+def _side_maps_ids(conn, match_ids):
+    rounds = defaultdict(list)
+    for r in conn.execute(
+        "SELECT demo_match_id, number, winner_side, score_a, score_b, equip_a, equip_b "
+        "FROM demo_rounds"
+    ):
+        if r["demo_match_id"] in match_ids:
+            rounds[r["demo_match_id"]].append(r)
+    side_map, equip = {}, {}
+    for mid, rs in rounds.items():
+        pa = pb = 0
+        a_side = None
+        for r in rs:
+            ws = r["winner_side"]
+            if r["score_a"] > pa:
+                a_side = ws
+            elif r["score_b"] > pb:
+                a_side = "3" if ws == "2" else "2"
+            pa, pb = r["score_a"], r["score_b"]
+            if a_side:
+                side_map[(mid, r["number"])] = {"A": a_side,
+                                                "B": ("3" if a_side == "2" else "2")}
+            equip[(mid, r["number"])] = {"A": r["equip_a"], "B": r["equip_b"]}
+    return side_map, equip
+
+
+def _eco_kills_ids(conn, match_ids):
+    side_map, equip = _side_maps_ids(conn, match_ids)
+
+    def team_by_side(mid, rn, side):
+        m = side_map.get((mid, rn))
+        return ("A" if m["A"] == side else "B") if m else None
+
+    out = defaultdict(float)
+    for k in conn.execute(
+        "SELECT demo_match_id, round_number, killer, victim_side, killer_side FROM demo_kills"
+    ):
+        mid, rn = k["demo_match_id"], k["round_number"]
+        if mid not in match_ids:
+            continue
+        vteam = team_by_side(mid, rn, k["victim_side"])
+        kteam = team_by_side(mid, rn, k["killer_side"])
+        if not vteam or not kteam:
+            out[k["killer"]] += 1.0
+            continue
+        ev, ek = equip[(mid, rn)][vteam], equip[(mid, rn)][kteam]
+        if not ev or not ek:
+            out[k["killer"]] += 1.0
+            continue
+        ratio = min(ev, ek) / max(ev, ek)
+        out[k["killer"]] += ECO_FLOOR + (1 - ECO_FLOOR) * ratio
+    return out
+
+
+def compute_rating3_dates(conn, dates):
+    """{player: rating3} по демо-данным за указанные игровые дни. Средний ≈ 1.0."""
+    dates = set(dates)
+    mids = set()
+    for r in conn.execute("SELECT id, match_date FROM demo_matches WHERE match_date IS NOT NULL"):
+        if r["match_date"] in dates:
+            mids.add(r["id"])
+    if not mids:
+        return {}
+    ekills = _eco_kills_ids(conn, mids)
+    by = defaultdict(list)
+    for r in conn.execute("SELECT * FROM demo_player_stats"):
+        if r["demo_match_id"] in mids:
+            by[r["player_name"]].append(r)
+    agg = {p: _agg(sel, ekills[p]) for p, sel in by.items()}
+    if not agg:
+        return {}
+    mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
+            ("ekpr", "adr", "surv", "kast", "mk", "swpr")}
+
+    def _idx(a):
+        return {
+            "kills": a["ekpr"] / mean["ekpr"],
+            "dmg": a["adr"] / mean["adr"],
+            "surv": a["surv"] / mean["surv"],
+            "kast": a["kast"] / mean["kast"],
+            "multi": a["mk"] / mean["mk"],
+            "swing": 1 + (a["swpr"] - mean["swpr"]) / S_SWING,
+        }
+    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 3) for p, a in agg.items()}

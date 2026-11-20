@@ -329,7 +329,7 @@ def get_mvp_evp(limit=8):
     else:
         days = conn.execute("SELECT DISTINCT match_date FROM matches ORDER BY match_date DESC").fetchall()
     result = []
-    r3map = get_rating3_map()
+    from rating3 import compute_rating3_dates
     for d in days:
         day = d[0]
         matches_ = conn.execute(
@@ -351,6 +351,8 @@ def get_mvp_evp(limit=8):
             winner_team = "Team A" if ka >= kb else "Team B"
 
         total_maps = estimate_day_maps(conn, day)
+        # Rating 3.0 ИМЕННО этого дня (как медальный score); фолбэк — R2.0 + клатч-бонус
+        day_r3 = compute_rating3_dates(conn, {day})
 
         players = conn.execute(f"""
             SELECT ps.player_name, ps.team,
@@ -377,11 +379,13 @@ def get_mvp_evp(limit=8):
             apr = p["assists"] / rounds if rounds else 0
             ar = p["adr"] or 70
             r20 = (0.864 * kpr - 0.533 * dpr + 0.102 * apr + 0.0032 * ar + 0.061) * 2.0
-            score = r20 + _clutch_bonus(day, p["clutch_score"])
+            r3 = day_r3.get(p["player_name"])
+            # MVP/EVP/ушастая — по Rating 3.0 дня; фолбэк — R2.0 + клатч-бонус
+            score = r3 if r3 is not None else (r20 + _clutch_bonus(day, p["clutch_score"]))
             rated.append({
                 "name": p["player_name"], "team": p["team"][-1],
                 "kills": p["kills"], "deaths": p["deaths"], "kd": kd,
-                "adr": p["adr"], "rating3": r3map.get(p["player_name"]),
+                "adr": p["adr"], "rating3": r3,
                 "rating20": round(r20, 3),
                 "_score": score
             })
