@@ -1,9 +1,10 @@
-from fastapi import FastAPI, Request, Query
+from fastapi import FastAPI, Request, Query, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 import sqlite3
 import os
+import re
 import shutil
 import asyncio
 from urllib.parse import quote
@@ -20,6 +21,28 @@ PHOTOS_PLAYERS = os.path.join(PHOTOS_ROOT, "players")
 os.makedirs(PHOTOS_PLAYERS, exist_ok=True)
 
 app.mount("/photos", StaticFiles(directory=PHOTOS_ROOT), name="photos")
+
+HL_DIR = os.path.join(PHOTOS_ROOT, "highlights")
+os.makedirs(HL_DIR, exist_ok=True)
+HL_ALLOW_IPS = {ip.strip() for ip in os.getenv("HL_ALLOW_IPS", "").split(",") if ip.strip()}
+HL_MAX_BYTES = int(os.getenv("HL_MAX_MB", "80")) * 1024 * 1024
+
+
+@app.post("/api/hl-upload")
+async def hl_upload(request: Request, name: str = Query(...)):
+    xff = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    ip = xff or (request.client.host if request.client else "")
+    if HL_ALLOW_IPS and ip not in HL_ALLOW_IPS:
+        raise HTTPException(status_code=403, detail=f"ip {ip} not allowed")
+    if not name.lower().endswith(".mp4"):
+        raise HTTPException(status_code=400, detail="mp4 only")
+    data = await request.body()
+    if len(data) > HL_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="too big")
+    safe = re.sub(r"[^A-Za-z0-9._-]", "_", name)
+    with open(os.path.join(HL_DIR, safe), "wb") as fh:
+        fh.write(data)
+    return {"ok": True, "url": f"/photos/highlights/{safe}", "bytes": len(data)}
 
 
 def find_player_photo(player_name):
