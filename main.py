@@ -666,6 +666,8 @@ def get_flash_stats(limit=50):
     (flash_duration) и число ослеплённых врагов (flash_count); по аналогии —
     тимфлеши: ослеплённые тиммейты (flash_team_count) и их суммарное время
     (flash_team_duration) — суммы и на игровой день.
+    Сортировка — по среднему числу флеш-ассистов на игровой день (assists/day),
+    а не по общему количеству флеш-ассистов.
     Данные накапливаются с будущих импортов демок (бэкфилла нет).
     """
     conn = get_db()
@@ -683,7 +685,9 @@ def get_flash_stats(limit=50):
             WHERE dm.match_date IS NOT NULL AND {DEMO_PLAYER_LAST8_IN}
             GROUP BY dps.player_name
             ORDER BY CASE WHEN games >= 3 THEN 0 ELSE 1 END,
-                     flash_assists DESC, flash_duration DESC, dps.player_name
+                     (CAST(SUM(COALESCE(dps.flash_assists, 0)) AS REAL)
+                      / MAX(COUNT(DISTINCT dm.match_date), 1)) DESC,
+                     flash_duration DESC, dps.player_name
             LIMIT ?
         """
         rows = conn.execute(sql, (limit,)).fetchall()
