@@ -315,6 +315,7 @@
     <button class="filter-btn" data-tab="clutches">Клатчи</button>
     <button class="filter-btn" data-tab="hs">HS%</button>
     <button class="filter-btn" data-tab="entry">Энтри</button>
+    <button class="filter-btn" data-tab="flash">Флеш-активность</button>
   </div>
 
   <!-- Tab: K/D -->
@@ -340,6 +341,7 @@
 
   <!-- Tab: Entry -->
   <div id="tab-entry" class="tab-content"><div class="loading" id="load-entry"></div></div>
+  <div id="tab-flash" class="tab-content"><div class="loading" id="load-flash"></div></div>
   <div id="tab-demo" class="tab-content active"><div class="loading" id="load-demo"></div></div>
 
 </div>
@@ -405,9 +407,9 @@ function renderDays(data) {
   let h = '';
   data.forEach(d => {
     h += `<div class="rating-title" style="margin-top:20px;">📅 ${d.date}</div>`;
-    h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>K/D</th><th>ADR</th><th>HS%</th><th>+/-</th><th>K</th><th>D</th></tr></thead><tbody>';
+    h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>R3</th><th>K/D</th><th>ADR</th><th>HS%</th><th>+/-</th><th>K</th><th>D</th></tr></thead><tbody>';
     d.players.forEach((p,i) => {
-      h += `<tr><td class="num">${i+1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="hi">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.hs.toFixed(1)}%</td><td class="${p.pm > 0 ? 'green' : 'red'}">${p.pm > 0 ? '+' : ''}${p.pm}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
+      h += `<tr><td class="num">${i+1}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="hi">${p.rating3 != null ? Number(p.rating3).toFixed(2) : '—'}</td><td class="hi">${p.kd.toFixed(2)}</td><td class="adr">${p.adr.toFixed(1)}</td><td class="kd">${p.hs.toFixed(1)}%</td><td class="${p.pm > 0 ? 'green' : 'red'}">${p.pm > 0 ? '+' : ''}${p.pm}</td><td class="kd">${p.kills}</td><td class="kd">${p.deaths}</td></tr>`;
     });
     h += '</tbody></table></div>';
   });
@@ -511,6 +513,26 @@ function renderDemo(data) {
   document.getElementById('load-demo').outerHTML = h;
 }
 
+function renderFlash(data) {
+  let h = '<div class="rating-title"><span class="star">★</span> Флеш-активность <span style="font-size:.72rem;color:var(--text-dim);font-weight:400;">· последние 8 игровых дней игрока · из .dem</span></div>';
+  h += '<div style="font-size:.76rem;color:var(--text-dim);margin:-4px 0 10px;line-height:1.6;">'
+     + '<b style="color:var(--text);">Как читать.</b> <b style="color:var(--text);">Флеш-ассисты</b> — убийства союзников по ослеплённому вами врагу. '
+     + '<b style="color:var(--text);">Ослеплённое время</b> — суммарная длительность ослепления врагов (сек). '
+     + '<b style="color:var(--text);">Ослеплено врагов</b> — сколько раз вы ослепили противника. '
+     + 'Данные копятся с будущих импортов демок.</div>';
+  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>ДНЕЙ</th><th>ФЛЕШ-АССИСТЫ</th><th>/день</th><th>ОСЛЕПЛ. ВРЕМЯ (с)</th><th>/день</th><th>ОСЛЕПЛ. ВРАГОВ</th><th>/день</th></tr></thead><tbody>';
+  let num = 0;
+  (data || []).forEach((p) => {
+    if (p.games >= 3) num++;
+    h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td>`
+       + `<td class="hi">${p.flash_assists || 0}</td><td class="kd">${Number(p.assists_per_day || 0).toFixed(2)}</td>`
+       + `<td class="adr">${Number(p.flash_duration || 0).toFixed(1)}</td><td class="kd">${Number(p.duration_per_day || 0).toFixed(1)}</td>`
+       + `<td class="gold">${p.flash_count || 0}</td><td class="kd">${Number(p.blinded_per_day || 0).toFixed(2)}</td></tr>`;
+  });
+  h += '</tbody></table></div>';
+  document.getElementById('load-flash').outerHTML = h || '<div class="empty" style="text-align:center;padding:40px;color:var(--text-dim)">Нет данных</div>';
+}
+
 const TABS = {
   'kd': { url: '/api/kd', render: renderKD },
   'demo': { url: '/api/demo', render: renderDemo },
@@ -521,6 +543,7 @@ const TABS = {
   'clutches': { url: '/api/clutches', render: renderClutches },
   'hs': { url: '/api/hs', render: renderHS },
   'entry': { url: '/api/entry', render: renderEntry },
+  'flash': { url: '/api/flash', render: renderFlash },
 };
 
 const loaded = new Set();

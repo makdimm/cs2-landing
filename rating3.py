@@ -15,9 +15,22 @@ from collections import defaultdict
 import statistics as st
 
 # --- параметры модели (наши; уточняются при подборе β) ---
-W = {"kills": 0.28, "dmg": 0.18, "surv": 0.10, "kast": 0.14, "multi": 0.10, "swing": 0.20}
+# flash — 7-й под-рейтинг (флеш-ассисты/раунд, нормирован к среднему по пулу).
+# Итог делится на сумму весов (нормировка на 1.0).
+W = {"kills": 0.28, "dmg": 0.18, "surv": 0.10, "kast": 0.14, "multi": 0.10,
+     "swing": 0.20, "flash": 0.06}
+W_SUM = sum(W.values())
 S_SWING = 13.0          # масштаб свинга (п.п./раунд → безразмерный индекс)
 ECO_FLOOR = 0.25        # вес antieco-килла (эквип жертвы << эквипа убийцы)
+
+
+def _f(row, key):
+    """Поле строки или 0 (нет колонки / NULL — до бэкфилла флеш-данных)."""
+    try:
+        v = row[key]
+    except (IndexError, KeyError):
+        return 0
+    return v or 0
 
 
 def _side_maps(conn):
@@ -89,8 +102,10 @@ def _agg(sel, ekills):
     m5 = sum(x["multi_5k"] for x in sel)
     singles = kills - (2 * m2 + 3 * m3 + 4 * m4 + 5 * m5)
     mk = (singles + 4 * m2 + 9 * m3 + 16 * m4 + 25 * m5) / R / 1.277
+    flash_assists = sum(_f(x, "flash_assists") for x in sel)
     return {"ekpr": ekills / R, "adr": adr, "surv": (R - deaths) / R,
-            "kast": kast, "mk": mk, "swpr": (sw / swr if swr else 0.0)}
+            "kast": kast, "mk": mk, "swpr": (sw / swr if swr else 0.0),
+            "fpar": flash_assists / R}
 
 
 def compute_rating3(conn):
@@ -112,7 +127,7 @@ def compute_rating3(conn):
     if not agg:
         return {}
     mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
-            ("ekpr", "adr", "surv", "kast", "mk", "swpr")}
+            ("ekpr", "adr", "surv", "kast", "mk", "swpr", "fpar")}
 
     def _idx(a):
         return {
@@ -122,9 +137,11 @@ def compute_rating3(conn):
             "kast": a["kast"] / mean["kast"],
             "multi": a["mk"] / mean["mk"],
             "swing": 1 + (a["swpr"] - mean["swpr"]) / S_SWING,
+            "flash": a["fpar"] / mean["fpar"],
         }
 
-    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 3) for p, a in agg.items()}
+    return {p: round(sum(W[k] * v for k, v in _idx(a).items()) / W_SUM, 3)
+            for p, a in agg.items()}
 
 
 # ── Вариант «за конкретные игровые дни» (для MVP/EVP/ушастой дня) ──
@@ -203,7 +220,7 @@ def compute_rating3_dates(conn, dates):
     if not agg:
         return {}
     mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
-            ("ekpr", "adr", "surv", "kast", "mk", "swpr")}
+            ("ekpr", "adr", "surv", "kast", "mk", "swpr", "fpar")}
 
     def _idx(a):
         return {
@@ -213,5 +230,7 @@ def compute_rating3_dates(conn, dates):
             "kast": a["kast"] / mean["kast"],
             "multi": a["mk"] / mean["mk"],
             "swing": 1 + (a["swpr"] - mean["swpr"]) / S_SWING,
+            "flash": a["fpar"] / mean["fpar"],
         }
-    return {p: round(sum(W[k] * v for k, v in _idx(a).items()), 3) for p, a in agg.items()}
+    return {p: round(sum(W[k] * v for k, v in _idx(a).items()) / W_SUM, 3)
+            for p, a in agg.items()}

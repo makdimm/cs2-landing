@@ -111,6 +111,14 @@ PLAYER_LAST8_IN = (
     "WHERE ps2.player_name = ps.player_name ORDER BY m2.match_date DESC LIMIT 8)"
 )
 
+# То же окно, но по ДЕМО-таблицам (demo_player_stats/demo_matches) — для флеш-метрик.
+DEMO_PLAYER_LAST8_IN = (
+    "dm.match_date IN ("
+    "SELECT DISTINCT dm2.match_date FROM demo_player_stats dps2 "
+    "JOIN demo_matches dm2 ON dps2.demo_match_id=dm2.id "
+    "WHERE dps2.player_name = dps.player_name ORDER BY dm2.match_date DESC LIMIT 8)"
+)
+
 
 def estimate_day_maps(conn, match_date):
     match_ids = conn.execute(
@@ -319,6 +327,7 @@ def get_day_stats(limit=8):
             "SELECT DISTINCT match_date FROM matches ORDER BY match_date DESC"
         ).fetchall()
     result = []
+    from rating3 import compute_rating3_dates
     for d in days:
         day = d[0]
         players = conn.execute(f"""
@@ -331,11 +340,19 @@ def get_day_stats(limit=8):
             WHERE m.match_date=?
             GROUP BY ps.player_name ORDER BY kd DESC
         """, (day,)).fetchall()
+        # Rating 3.0 ИМЕННО этого дня (как в get_mvp_evp); сортировка — по нему, фолбэк — K/D
+        day_r3 = compute_rating3_dates(conn, {day})
         match_count = conn.execute("SELECT COUNT(*) FROM matches WHERE match_date=?", (day,)).fetchone()[0]
+        plist = []
+        for p in players:
+            pd = dict(p)
+            pd["rating3"] = day_r3.get(pd["player_name"])
+            plist.append(pd)
+        plist.sort(key=lambda x: (x["rating3"] is None, -(x["rating3"] or 0), -(x["kd"] or 0)))
         result.append({
             "date": day,
             "matches": match_count,
-            "players": [dict(p) for p in players]
+            "players": plist
         })
     conn.close()
     return result
@@ -642,6 +659,44 @@ def get_clutch_rating(limit=20):
     return out
 
 
+def get_flash_stats(limit=50):
+    """Флеш-активность за последние 8 игровых дней КАЖДОГО игрока (demo_player_stats).
+
+    Метрики: флеш-ассисты (flash_assists), ослеплённое время в секундах
+    (flash_duration) и число ослеплённых врагов (flash_count) — суммы и на игровой день.
+    Данные накапливаются с будущих импортов демок (бэкфилла нет).
+    """
+    conn = get_db()
+    try:
+        sql = f"""
+            SELECT dps.player_name,
+                   COUNT(DISTINCT dm.match_date) AS games,
+                   SUM(COALESCE(dps.flash_assists, 0)) AS flash_assists,
+                   SUM(COALESCE(dps.flash_duration, 0)) AS flash_duration,
+                   SUM(COALESCE(dps.flash_count, 0)) AS flash_count
+            FROM demo_player_stats dps
+            JOIN demo_matches dm ON dps.demo_match_id = dm.id
+            WHERE dm.match_date IS NOT NULL AND {DEMO_PLAYER_LAST8_IN}
+            GROUP BY dps.player_name
+            ORDER BY CASE WHEN games >= 3 THEN 0 ELSE 1 END,
+                     flash_assists DESC, flash_duration DESC, dps.player_name
+            LIMIT ?
+        """
+        rows = conn.execute(sql, (limit,)).fetchall()
+    except sqlite3.OperationalError:
+        rows = []
+    conn.close()
+    out = []
+    for r in rows:
+        d = dict(r)
+        days = d["games"] or 1
+        d["assists_per_day"] = round(d["flash_assists"] / days, 2)
+        d["duration_per_day"] = round((d["flash_duration"] or 0) / days, 1)
+        d["blinded_per_day"] = round(d["flash_count"] / days, 2)
+        out.append(d)
+    return out
+
+
 def get_entry_rating(limit=20):
     """Статистика по энтри за последние 8 игровых дней КАЖДОГО игрока: first kills / first deaths / разница."""
     conn = get_db()
@@ -836,6 +891,11 @@ def api_clutches():
 @app.get("/api/entry")
 def api_entry():
     return get_entry_rating()
+
+@app.get("/api/flash")
+def api_flash():
+    """Флеш-активность (флеш-ассисты, ослеплённое время, ослеплено врагов)."""
+    return get_flash_stats()
 
 @app.get("/api/demo")
 def api_demo():
