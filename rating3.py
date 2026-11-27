@@ -23,6 +23,11 @@ W_SUM = sum(W.values())
 S_SWING = 13.0          # масштаб свинга (п.п./раунд → безразмерный индекс)
 ECO_FLOOR = 0.25        # вес antieco-килла (эквип жертвы << эквипа убийцы)
 
+# Флеш-под-оценка входит в Rating 3.0 ТОЛЬКО для игр с этой даты и позже.
+# Для более ранних дней fpar=0 (Rating 3.0 считается как до флеш-фичи) —
+# флеш-данные прошлых демок на рейтинг/медали не влияют.
+FLASH_FROM = "2026-11-27"
+
 
 def _f(row, key):
     """Поле строки или 0 (нет колонки / NULL — до бэкфилла флеш-данных)."""
@@ -88,7 +93,7 @@ def _eco_weighted_kills(conn):
     return out
 
 
-def _agg(sel, ekills):
+def _agg(sel, ekills, flash_on=True, flash_from=None):
     R = sum(x["rounds"] for x in sel) or 1
     kills = sum(x["kills"] for x in sel)
     deaths = sum(x["deaths"] for x in sel)
@@ -102,7 +107,11 @@ def _agg(sel, ekills):
     m5 = sum(x["multi_5k"] for x in sel)
     singles = kills - (2 * m2 + 3 * m3 + 4 * m4 + 5 * m5)
     mk = (singles + 4 * m2 + 9 * m3 + 16 * m4 + 25 * m5) / R / 1.277
-    flash_assists = sum(_f(x, "flash_assists") for x in sel)
+    if flash_on:
+        src = sel if flash_from is None else [x for x in sel if x["match_date"] >= flash_from]
+        flash_assists = sum(_f(x, "flash_assists") for x in src)
+    else:
+        flash_assists = 0
     return {"ekpr": ekills / R, "adr": adr, "surv": (R - deaths) / R,
             "kast": kast, "mk": mk, "swpr": (sw / swr if swr else 0.0),
             "fpar": flash_assists / R}
@@ -120,10 +129,11 @@ def compute_rating3(conn):
     for r in rows:
         by[r["player_name"]][r["match_date"]].append(r)
 
+    use_flash = bool(rows) and max(r["match_date"] for r in rows) >= FLASH_FROM
     agg = {}
     for p, bd in by.items():
         sel = [x for d in sorted(bd)[-8:] for x in bd[d]]
-        agg[p] = _agg(sel, ekills[p])
+        agg[p] = _agg(sel, ekills[p], flash_on=use_flash, flash_from=FLASH_FROM)
     if not agg:
         return {}
     mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
@@ -205,6 +215,7 @@ def _eco_kills_ids(conn, match_ids):
 def compute_rating3_dates(conn, dates):
     """{player: rating3} по демо-данным за указанные игровые дни. Средний ≈ 1.0."""
     dates = set(dates)
+    use_flash = bool(dates) and max(dates) >= FLASH_FROM
     mids = set()
     for r in conn.execute("SELECT id, match_date FROM demo_matches WHERE match_date IS NOT NULL"):
         if r["match_date"] in dates:
@@ -216,7 +227,7 @@ def compute_rating3_dates(conn, dates):
     for r in conn.execute("SELECT * FROM demo_player_stats"):
         if r["demo_match_id"] in mids:
             by[r["player_name"]].append(r)
-    agg = {p: _agg(sel, ekills[p]) for p, sel in by.items()}
+    agg = {p: _agg(sel, ekills[p], flash_on=use_flash) for p, sel in by.items()}
     if not agg:
         return {}
     mean = {k: (st.mean(a[k] for a in agg.values()) or 1.0) for k in
