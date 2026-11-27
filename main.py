@@ -663,7 +663,9 @@ def get_flash_stats(limit=50):
     """Флеш-активность за последние 8 игровых дней КАЖДОГО игрока (demo_player_stats).
 
     Метрики: флеш-ассисты (flash_assists), ослеплённое время в секундах
-    (flash_duration) и число ослеплённых врагов (flash_count) — суммы и на игровой день.
+    (flash_duration) и число ослеплённых врагов (flash_count); по аналогии —
+    тимфлеши: ослеплённые тиммейты (flash_team_count) и их суммарное время
+    (flash_team_duration) — суммы и на игровой день.
     Данные накапливаются с будущих импортов демок (бэкфилла нет).
     """
     conn = get_db()
@@ -673,7 +675,9 @@ def get_flash_stats(limit=50):
                    COUNT(DISTINCT dm.match_date) AS games,
                    SUM(COALESCE(dps.flash_assists, 0)) AS flash_assists,
                    SUM(COALESCE(dps.flash_duration, 0)) AS flash_duration,
-                   SUM(COALESCE(dps.flash_count, 0)) AS flash_count
+                   SUM(COALESCE(dps.flash_count, 0)) AS flash_count,
+                   SUM(COALESCE(dps.flash_team_count, 0)) AS flash_team_count,
+                   SUM(COALESCE(dps.flash_team_duration, 0)) AS flash_team_duration
             FROM demo_player_stats dps
             JOIN demo_matches dm ON dps.demo_match_id = dm.id
             WHERE dm.match_date IS NOT NULL AND {DEMO_PLAYER_LAST8_IN}
@@ -693,6 +697,8 @@ def get_flash_stats(limit=50):
         d["assists_per_day"] = round(d["flash_assists"] / days, 2)
         d["duration_per_day"] = round((d["flash_duration"] or 0) / days, 1)
         d["blinded_per_day"] = round(d["flash_count"] / days, 2)
+        d["team_blinded_per_day"] = round((d["flash_team_count"] or 0) / days, 2)
+        d["team_duration_per_day"] = round((d["flash_team_duration"] or 0) / days, 1)
         out.append(d)
     return out
 

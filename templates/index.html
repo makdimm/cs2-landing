@@ -519,15 +519,19 @@ function renderFlash(data) {
      + '<b style="color:var(--text);">Как читать.</b> <b style="color:var(--text);">Флеш-ассисты</b> — убийства союзников по ослеплённому вами врагу. '
      + '<b style="color:var(--text);">Ослеплённое время</b> — суммарная длительность ослепления врагов (сек). '
      + '<b style="color:var(--text);">Ослеплено врагов</b> — сколько раз вы ослепили противника. '
+     + '<b style="color:var(--text);">Ослеплено тиммейтов</b> — сколько раз ваша вспышка ослепила союзника (тимфлеш), '
+     + '<b style="color:var(--text);">Тимфлеш время</b> — суммарное время ослепления союзников (сек). '
      + 'Данные копятся с будущих импортов демок.</div>';
-  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>ДНЕЙ</th><th>ФЛЕШ-АССИСТЫ</th><th>/день</th><th>ОСЛЕПЛ. ВРЕМЯ (с)</th><th>/день</th><th>ОСЛЕПЛ. ВРАГОВ</th><th>/день</th></tr></thead><tbody>';
+  h += '<div class="table-wrap"><table><thead><tr><th>#</th><th>ИГРОК</th><th>ДНЕЙ</th><th>ФЛЕШ-АССИСТЫ</th><th>/день</th><th>ОСЛЕПЛ. ВРЕМЯ (с)</th><th>/день</th><th>ОСЛЕПЛ. ВРАГОВ</th><th>/день</th><th>ОСЛЕПЛ. ТИММЕЙТОВ</th><th>/день</th><th>ТИМФЛЕШ ВРЕМЯ (с)</th><th>/день</th></tr></thead><tbody>';
   let num = 0;
   (data || []).forEach((p) => {
     if (p.games >= 3) num++;
     h += `<tr><td class="num">${p.games >= 3 ? num : '-'}</td><td class="name">${escapeHTML(p.player_name)}</td><td class="games">${p.games}</td>`
        + `<td class="hi">${p.flash_assists || 0}</td><td class="kd">${Number(p.assists_per_day || 0).toFixed(2)}</td>`
        + `<td class="adr">${Number(p.flash_duration || 0).toFixed(1)}</td><td class="kd">${Number(p.duration_per_day || 0).toFixed(1)}</td>`
-       + `<td class="gold">${p.flash_count || 0}</td><td class="kd">${Number(p.blinded_per_day || 0).toFixed(2)}</td></tr>`;
+       + `<td class="gold">${p.flash_count || 0}</td><td class="kd">${Number(p.blinded_per_day || 0).toFixed(2)}</td>`
+       + `<td class="red">${p.flash_team_count || 0}</td><td class="kd">${Number(p.team_blinded_per_day || 0).toFixed(2)}</td>`
+       + `<td class="red">${Number(p.flash_team_duration || 0).toFixed(1)}</td><td class="kd">${Number(p.team_duration_per_day || 0).toFixed(1)}</td></tr>`;
   });
   h += '</tbody></table></div>';
   document.getElementById('load-flash').outerHTML = h || '<div class="empty" style="text-align:center;padding:40px;color:var(--text-dim)">Нет данных</div>';
