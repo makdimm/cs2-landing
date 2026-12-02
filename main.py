@@ -156,11 +156,23 @@ def _clutch_bonus(day, clutch_points):
 
 
 def get_rating3_map():
-    """{player: Rating 3.0} за последние 8 игровых дней игрока (см. rating3.py)."""
+    """{player: Rating 3.0} за последние 8 игровых дней игрока (см. rating3.py).
+    Учитывает ручные override из таблицы r3_override (как в боте) — по нику."""
     conn = get_db()
     try:
         from rating3 import compute_rating3
-        return compute_rating3(conn)
+        r3 = compute_rating3(conn)
+        try:
+            rows = conn.execute("SELECT game_date, nick, r3 FROM r3_override").fetchall()
+        except Exception:
+            rows = []
+        for row in rows:
+            nick = row["nick"]
+            if nick in r3:
+                r3[nick] = round(float(row["r3"]), 3)
+            else:
+                r3[nick] = round(float(row["r3"]), 3)
+        return r3
     except Exception:
         return {}
     finally:
